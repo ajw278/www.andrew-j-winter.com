@@ -508,5 +508,45 @@
     "tags": [
       "Star and planet dynamics"
     ]
+  },
+  "2026MNRAS.553g1959K": {
+    "title": "Correction to: Flyby-induced high-eccentricity migration and the prevalence of hot Jupiters in M67",
+    "tags": [
+      "Star and planet dynamics"
+    ]
+  },
+  "2026ApJ..1012L..11T": {
+    "title": "exoALMA XXV: A Statistical Analysis of Gaseous Substructure in Low-inclination Disks",
+    "tags": [
+      "Herbigs",
+      "ALMA"
+    ]
+  },
+  "2026arXiv261019244G": {
+    "title": "Tracing Accretion and Inner-Disk Gas Evolution in the Orion Nebula via Br-alpha and CO",
+    "tags": [
+      "External photoevaporation",
+      "JWST"
+    ]
+  },
+  "2026arXiv261019228G": {
+    "title": "Chandra-JWST Probing the Effects of Moderate X-Ray Superflares on Protoplanetary Disks",
+    "tags": [
+      "External photoevaporation",
+      "JWST"
+    ]
+  },
+  "2026arXiv261020715H": {
+    "title": "Planet forming disk populations and their connection to the environment",
+    "tags": [
+      "External photoevaporation",
+      "ALMA"
+    ]
+  },
+  "2026arXiv261012117P": {
+    "title": "EWOCS-XI: Anisotropic expansion and shear in the cluster Westerlund 1. A 2D kinematic analysis with Gaia DR3",
+    "tags": [
+      "Star and planet dynamics"
+    ]
   }
 }

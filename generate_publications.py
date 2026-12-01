@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Generate publications.html from the ADS library.
+Generate publications.html from the SciX (formerly NASA ADS) library.
 
 Usage:
     python generate_publications.py
 
-The script fetches all papers from the ADS library, then writes a fresh
+The script fetches all papers from the SciX library (falling back to the
+legacy ADS API if SciX is unreachable), then writes a fresh
 publications.html into the same directory. Run it whenever you want to
 update the page with new papers or citation counts.
 
@@ -16,6 +17,7 @@ Requirements:
 import json
 import os
 import re
+import time
 import html as html_module
 from collections import defaultdict
 from datetime import datetime
@@ -24,8 +26,13 @@ from pathlib import Path
 import requests
 
 # ── Config ────────────────────────────────────────────────────────────────────
-API_KEY    = os.getenv("ADS_API_KEY",    "m2WhxZnX56sVSewEwcEORL9szXB1JBm7GwE3hW1k")
-LIBRARY_ID = os.getenv("ADS_LIBRARY_ID", "PK0RWOWOTIKWfo-5Fck9sg")
+API_KEY    = (os.getenv("SCIX_API_KEY") or os.getenv("ADS_API_KEY")
+              or "m2WhxZnX56sVSewEwcEORL9szXB1JBm7GwE3hW1k")
+LIBRARY_ID = os.getenv("SCIX_LIBRARY_ID") or os.getenv("ADS_LIBRARY_ID") or "PK0RWOWOTIKWfo-5Fck9sg"
+API_BASES  = ["https://scixplorer.org/v1", "https://api.adsabs.harvard.edu/v1"]
+API_BASE   = API_BASES[0]
+SITE_URL   = "https://scixplorer.org"
+LIBRARY_URL = f"{SITE_URL}/public-libraries/{LIBRARY_ID}"
 
 OUT_FILE   = Path(__file__).parent / "publications.html"
 TAGS_FILE  = Path(__file__).parent / "pub_tags.json"
@@ -63,7 +70,7 @@ JOURNAL_SHORT = {
 }
 
 
-# ── ADS helpers ───────────────────────────────────────────────────────────────
+# ── SciX / ADS API helpers ───────────────────────────────────────────────────────────────
 
 def ads_headers():
     return {
@@ -76,7 +83,7 @@ def fetch_all_bibcodes():
     bibcodes, start, page_size = [], 0, 2000
     while True:
         r = requests.get(
-            f"https://api.adsabs.harvard.edu/v1/biblib/libraries/{LIBRARY_ID}",
+            f"{API_BASE}/biblib/libraries/{LIBRARY_ID}",
             headers=ads_headers(),
             params={"rows": page_size, "start": start},
             timeout=60,
@@ -99,7 +106,7 @@ def fetch_metadata(bibcodes):
         batch = bibcodes[i : i + batch_size]
         q = " OR ".join(f'bibcode:"{bc}"' for bc in batch)
         r = requests.get(
-            "https://api.adsabs.harvard.edu/v1/search/query",
+            f"{API_BASE}/search/query",
             headers=ads_headers(),
             params={
                 "q": q,
@@ -212,8 +219,8 @@ def slug(tag):
     return re.sub(r"[^a-z0-9]+", "-", tag.lower()).strip("-")
 
 
-def ads_url(bibcode):
-    return f"https://ui.adsabs.harvard.edu/abs/{requests.utils.quote(bibcode)}/abstract"
+def abs_url(bibcode):
+    return f"{SITE_URL}/abs/{requests.utils.quote(bibcode)}/abstract"
 
 
 # ── HTML helpers ──────────────────────────────────────────────────────────────
@@ -273,7 +280,7 @@ def build_entry(doc, show_cites=True):
               <div class="pub-authors">{format_authors(doc)}</div>
               <div class="pub-journal"><em>{html_module.escape(journal)}</em>{(', ' + str(year)) if year else ''}{cite_str}</div>
               <div class="pub-links">
-                <a href="{ads_url(bibcode)}" target="_blank" rel="noopener" class="pub-link">ADS &#8599;</a>
+                <a href="{abs_url(bibcode)}" target="_blank" rel="noopener" class="pub-link">SciX &#8599;</a>
               </div>
             </div>
           </div>"""
@@ -349,7 +356,7 @@ def build_html(docs):
     articles_html    = tab_section("articles",    "Journal Articles", articles,    show_cites=True)
     conferences_html = tab_section("conferences", "Conference Talks", conferences, show_cites=False)
     proposals_html   = tab_section("proposals",   "Observing Proposals", proposals, show_cites=False,
-                                   extra_note="JWST and other facility proposals as listed on NASA ADS.")
+                                   extra_note="JWST and other facility proposals as listed on SciX.")
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -443,9 +450,9 @@ def build_html(docs):
     <div class="container">
       <h1>Publications</h1>
       <p>Complete list from the
-         <a href="https://ui.adsabs.harvard.edu/user/libraries/PK0RWOWOTIKWfo-5Fck9sg"
+         <a href="{LIBRARY_URL}"
             target="_blank" rel="noopener"
-            style="color:rgba(255,255,255,.8);text-decoration:underline;">NASA ADS library</a>.</p>
+            style="color:rgba(255,255,255,.8);text-decoration:underline;">SciX library</a>.</p>
     </div>
   </header>
 
@@ -463,8 +470,8 @@ def build_html(docs):
             <span>Journal articles</span>
           </div>
           <div class="pub-stat">
-            <strong><a href="https://ui.adsabs.harvard.edu/user/libraries/PK0RWOWOTIKWfo-5Fck9sg"
-                       target="_blank" rel="noopener">ADS &#8599;</a></strong>
+            <strong><a href="{LIBRARY_URL}"
+                       target="_blank" rel="noopener">SciX &#8599;</a></strong>
             <span>Full library</span>
           </div>
         </div>
@@ -507,9 +514,9 @@ def build_html(docs):
         <div class="contact-item">
           <div class="contact-icon">&#128196;</div>
           <div class="contact-item-text">
-            <small>Full ADS library</small>
-            <a href="https://ui.adsabs.harvard.edu/user/libraries/PK0RWOWOTIKWfo-5Fck9sg"
-               target="_blank" rel="noopener">NASA ADS &#8599;</a>
+            <small>Full publication library</small>
+            <a href="{LIBRARY_URL}"
+               target="_blank" rel="noopener">SciX &#8599;</a>
           </div>
         </div>
       </div>
@@ -566,10 +573,22 @@ def build_html(docs):
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print("Fetching bibcodes from ADS library…")
-    bibcodes = fetch_all_bibcodes()
-    print(f"Fetching metadata for {len(bibcodes)} papers…")
-    docs = fetch_metadata(bibcodes)
+    errors = {}
+    # Try each API twice, since the shared SciX/ADS search backend has brief 503 outages.
+    for base in API_BASES * 2:
+        API_BASE = base
+        try:
+            print(f"Fetching bibcodes from {base}…")
+            bibcodes = fetch_all_bibcodes()
+            print(f"Fetching metadata for {len(bibcodes)} papers…")
+            docs = fetch_metadata(bibcodes)
+            break
+        except requests.RequestException as exc:
+            print(f"  {base} failed: {str(exc)[:200]}")
+            errors[base] = str(exc)[:200]
+            time.sleep(60)
+    else:
+        raise SystemExit(f"All APIs failed: {errors}")
     print(f"Building HTML ({len(docs)} papers)…")
     page = build_html(docs)
     OUT_FILE.write_text(page, encoding="utf-8")
