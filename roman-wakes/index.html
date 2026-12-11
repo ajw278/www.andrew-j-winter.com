@@ -38,6 +38,15 @@
     #rv-zoom { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.88); z-index: 50;
                align-items: center; justify-content: center; cursor: zoom-out; }
     #rv-zoom img { max-width: 98vw; max-height: 95vh; background: #fff; }
+    .rv-voted { display: flex; flex-wrap: wrap; gap: 0.3rem 0.4rem; align-items: center; width: 100%; }
+    .rv-voted .lab { color: var(--text-muted); margin-right: 0.2rem; }
+    .rv-voted button { font: inherit; font-size: 0.78rem; border: 1px solid var(--border); background: var(--bg-light);
+                       border-radius: 999px; padding: 0.1rem 0.6rem; cursor: pointer; color: var(--text); }
+    .rv-voted button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+    .rv-voted button:disabled { opacity: 0.45; cursor: default; }
+    .rv-voted select, .rv-voted .rv-link { font: inherit; font-size: 0.78rem; }
+    .rv-voted .rv-link { background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline;
+                         padding: 0; border-radius: 0; }
     @media (max-width: 760px) { .rv-card { grid-template-columns: 1fr; } }
   </style>
 </head>
@@ -79,6 +88,7 @@
         <label><input type="checkbox" id="rv-hideflag"> hide flagged</label>
         <label><input type="checkbox" id="rv-mine"> only ones I haven't labelled</label>
         <span class="rv-status" id="rv-status"></span>
+        <div class="rv-voted" id="rv-voted"><span class="lab">Voted as:</span></div>
       </div>
 
       <div id="rv-list"></div>
@@ -110,21 +120,60 @@ if (!voter) {
 const mine = store.get("rv_mine", {});        // id -> [labels]
 let tally = {};                               // id -> {label: n} from the server
 let shown = PAGE;
+const want = new Set();                       // labels chosen in the "Voted as" filter
+let minVotes = 1;
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
 function count(id, L) { return (tally[id] && tally[id][L]) || 0; }
+function votesFor(id) { let n = 0; want.forEach(L => n += count(id, L)); return n; }
 
 function rows() {
   const q = $("rv-q").value.trim().toLowerCase();
-  return DATA.filter(r => {
+  const list = DATA.filter(r => {
     if ($("rv-hideflag").checked && r.flags.length) return false;
     if ($("rv-mine").checked && (mine[r.id] || []).length) return false;
+    // "Voted as": at least minVotes votes for any one of the chosen labels
+    if (want.size && ![...want].some(L => count(r.id, L) >= minVotes)) return false;
     if (!q) return true;
     const hay = [r.id, ...r.names, ...r.flags, ...(mine[r.id] || [])].join(" ").toLowerCase();
     return hay.includes(q);
   });
+  if (want.size) list.sort((a, b) => votesFor(b.id) - votesFor(a.id));   // most votes first
+  return list;
+}
+
+// "Voted as" chips: number of targets with at least minVotes votes for each label
+function drawVoted() {
+  const box = $("rv-voted");
+  const n = L => DATA.filter(r => count(r.id, L) >= minVotes).length;
+  box.innerHTML = `<span class="lab">Voted as:</span>` +
+    LABELS.map(L => { const k = n(L);
+      return `<button data-l="${esc(L)}" class="${want.has(L) ? "on" : ""}" ${k || want.has(L) ? "" : "disabled"}>` +
+             `${esc(L)} (${k})</button>`; }).join("") +
+    `<label class="lab">min. votes <select id="rv-min">${[1, 2, 3, 5, 10].map(v =>
+       `<option ${v === minVotes ? "selected" : ""}>${v}</option>`).join("")}</select></label>` +
+    (want.size ? `<button class="rv-link" id="rv-clear">clear</button>` : "") +
+    `<button class="rv-link" id="rv-csv">download CSV of what is shown</button>`;
+  box.querySelectorAll("button[data-l]").forEach(b => b.onclick = () => {
+    want.has(b.dataset.l) ? want.delete(b.dataset.l) : want.add(b.dataset.l);
+    shown = PAGE; drawVoted(); draw();
+  });
+  $("rv-min").onchange = e => { minVotes = +e.target.value; shown = PAGE; drawVoted(); draw(); };
+  if ($("rv-clear")) $("rv-clear").onclick = () => { want.clear(); shown = PAGE; drawVoted(); draw(); };
+  $("rv-csv").onclick = downloadCSV;
+}
+
+function downloadCSV() {
+  const q = v => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [["id", "ra", "dec", ...LABELS.map(L => "votes_" + L), "names", "flags"].join(",")];
+  rows().forEach(r => lines.push([r.id, r.ra, r.dec, ...LABELS.map(L => count(r.id, L)),
+                                  q(r.names.join("; ")), q(r.flags.join("; "))].join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
+  a.download = "roman_orion_votes" + (want.size ? "_" + [...want].join("+").replace(/[^a-z+]/g, "") : "") + ".csv";
+  a.click();
 }
 
 function card(r) {
@@ -176,6 +225,7 @@ function vote(id, L, btn) {
   tally[id] = tally[id] || {};
   tally[id][L] = Math.max(0, count(id, L) + (on ? 1 : -1));
   paintCounts(btn.closest(".rv-card"), id);
+  drawVoted();
   if (ENDPOINT) {
     // text/plain keeps this a "simple" request (no CORS preflight, which Apps Script cannot answer)
     fetch(ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" },
@@ -191,6 +241,7 @@ async function loadTally() {
     tally = d.tally || {};
     tally.__voters = d.n_voters;
     document.querySelectorAll(".rv-card").forEach(el => paintCounts(el, el.id));
+    drawVoted();
     draw();
   } catch (e) {}
 }
@@ -205,6 +256,7 @@ if (location.hash) {                           // link to a single target
   const i = DATA.findIndex(r => r.id === location.hash.slice(1));
   if (i >= shown) shown = i + 1;
 }
+drawVoted();
 draw();
 if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 loadTally();
