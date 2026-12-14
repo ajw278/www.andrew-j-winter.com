@@ -220,7 +220,8 @@ let shown = PAGE;
 const want = new Set();                       // labels chosen in the "Voted as" filter
 let minVotes = 1;
 const wantCls = new Set(), wantCat = new Set();     // chips: include ...
-const noCls = new Set(), noCat = new Set();         // ... or exclude (click cycles: include, exclude, off)
+const noCls = new Set(), noCat = new Set(["AllWISE"]);   // ... or exclude (click cycles: include, exclude, off);
+                                                         // by default, targets found only by AllWISE colours are hidden
 let keepOther = true;                               // excluding a catalogue keeps targets also in another
 let order = null;                             // id -> random rank after "shuffle", else null
 let region = null;                            // map region (Leaflet bounds) the list is limited to
@@ -765,6 +766,8 @@ function exInfo(e) {
 
 
 if (location.hash) {                           // link to a single target
+  const t = DATA.find(r => r.id === location.hash.slice(1));
+  if (t && (t.cats || []).length && t.cats.every(c => noCat.has(c))) noCat.clear();   // don't hide it
   const i = DATA.findIndex(r => r.id === location.hash.slice(1));
   if (i >= shown) shown = i + 1;
 }
