@@ -69,6 +69,10 @@
     .rv-voted .rv-link { background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline;
                          padding: 0; border-radius: 0; }
     .rv-explore { font-size: 0.8rem; }
+    .rv-note { margin-top: 0.5rem; font-size: 0.8rem; }
+    .rv-note textarea { width: 100%; box-sizing: border-box; min-height: 3.2rem; font: inherit; font-size: 0.8rem;
+                        border: 1px solid var(--border); border-radius: 6px; padding: 0.3rem 0.4rem; resize: vertical; }
+    .rv-note .st { color: var(--text-muted); font-size: 0.72rem; margin-left: 0.4rem; }
     #rv-ex { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.88); z-index: 60;
              align-items: center; justify-content: center; }
     #rv-ex .box { background: var(--bg-light, #fff); color: var(--text); border-radius: 8px; padding: 0.8rem;
@@ -209,6 +213,7 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
+let notes = store.get("rv_notes", {});          // this browser's notes: id -> text
 let voter = store.get("rv_voter", null);
 if (!voter) {
   voter = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now());
@@ -249,7 +254,7 @@ function rows(ignoreRegion) {
     if (region && !ignoreRegion && !(r.ll && region.contains(r.ll))) return false;
     if (!q) return true;
     const hay = [r.id, ...r.names, ...r.flags, r.cls || "", r.cls_detail || "",
-                 ...(mine[r.id] || []).flatMap(L => [L, name(L)])].join(" ").toLowerCase();
+                 ...(mine[r.id] || []).flatMap(L => [L, name(L)]), notes[r.id] || ""].join(" ").toLowerCase();
     return hay.includes(q);
   });
   if (order) list.sort((a, b) => order.get(a.id) - order.get(b.id));
@@ -313,10 +318,10 @@ function drawFilters() {
 function downloadCSV() {
   const q = v => `"${String(v).replace(/"/g, '""')}"`;
   const lines = [["id", "ra", "dec", ...LABELS.map(L => "votes_" + L), "class", "class_detail", "class_from",
-                  "catalogues", "names", "flags"].join(",")];
+                  "catalogues", "names", "flags", "my_note"].join(",")];
   rows().forEach(r => lines.push([r.id, r.ra, r.dec, ...LABELS.map(L => count(r.id, L)),
                                   q(r.cls || ""), q(r.cls_detail || ""), q(r.cls_ref || ""), q((r.cats || []).join("; ")),
-                                  q(r.names.join("; ")), q(r.flags.join("; "))].join(",")));
+                                  q(r.names.join("; ")), q(r.flags.join("; ")), q(notes[r.id] || "")].join(",")));
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" }));
   a.download = "roman_orion_votes" + (want.size ? "_" + [...want].join("+").replace(/[^a-z+]/g, "") : "") + ".csv";
@@ -340,12 +345,17 @@ function card(r) {
     `<div class="rv-flags">${r.flags.map(f => `<span class="rv-flag">${esc(f)}</span>`).join("")}</div>` +
     `<div class="rv-labels">${LABELS.map(L =>
        `<button data-l="${esc(L)}" class="${sel.has(L) ? "on" : ""}">${esc(name(L))}<span class="n"></span></button>`
-     ).join("")}</div></div>`;
+     ).join("")}</div>` +
+    `<div class="rv-note">` + (notes[r.id]
+       ? `<textarea maxlength="2000" placeholder="your note">${esc(notes[r.id])}</textarea>`
+       : `<a href="#${esc(r.id)}" class="rv-link rv-addnote">add a note</a>`) +
+    `<span class="st"></span></div></div>`;
   el.querySelector("img").onclick = e => {
     $("rv-zoom").querySelector("img").src = e.target.src;
     $("rv-zoom").style.display = "flex";
   };
-  el.querySelectorAll("button").forEach(b => b.onclick = () => vote(r.id, b.dataset.l, b));
+  el.querySelectorAll(".rv-labels button").forEach(b => b.onclick = () => vote(r.id, b.dataset.l, b));
+  wireNote(el, r.id);
   const ex = el.querySelector(".rv-explore");
   if (ex) ex.onclick = e => { e.preventDefault(); openExplore(r.id); };
   paintCounts(el, r.id);
@@ -353,7 +363,7 @@ function card(r) {
 }
 
 function paintCounts(el, id) {
-  el.querySelectorAll("button").forEach(b => {
+  el.querySelectorAll(".rv-labels button").forEach(b => {
     const n = count(id, b.dataset.l);
     b.querySelector(".n").textContent = n ? n : "";
   });
@@ -388,6 +398,34 @@ function vote(id, L, btn) {
                       body: JSON.stringify({ voter, id, label: L, on }) })
       .catch(() => { $("rv-status").textContent = "Could not save your last click; please try again later."; });
   }
+}
+
+// free-text notes: private (the vote Sheet's "notes" tab and this browser), saved 1.5 s after typing stops
+function wireNote(el, id) {
+  const box = el.querySelector(".rv-note"), st = box.querySelector(".st");
+  const add = box.querySelector(".rv-addnote");
+  if (add) add.onclick = e => {
+    e.preventDefault();
+    add.outerHTML = `<textarea maxlength="2000" placeholder="your note (only you and the project team see it)"></textarea>`;
+    wireNote(el, id);
+    box.querySelector("textarea").focus();
+  };
+  const ta = box.querySelector("textarea");
+  if (!ta) return;
+  let t = null;
+  ta.oninput = () => { st.textContent = "…"; clearTimeout(t); t = setTimeout(() => saveNote(id, ta.value, st), 1500); };
+  ta.onblur = () => { if (t) { clearTimeout(t); t = null; saveNote(id, ta.value, st); } };
+}
+function saveNote(id, text, st) {
+  text = text.trim();
+  if ((notes[id] || "") === text) { st.textContent = ""; return; }
+  if (text) notes[id] = text; else delete notes[id];
+  store.set("rv_notes", notes);
+  if (!ENDPOINT) { st.textContent = "saved in this browser"; return; }
+  fetch(ENDPOINT, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" },
+                    body: JSON.stringify({ voter, id, note: text }) })
+    .then(() => { st.textContent = "saved"; setTimeout(() => { if (st.textContent === "saved") st.textContent = ""; }, 2500); })
+    .catch(() => { st.textContent = "saved in this browser only; could not reach the server"; });
 }
 
 async function loadTally() {
