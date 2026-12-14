@@ -648,9 +648,13 @@ function exRender() {                           // the image at native resolutio
   for (let p = 0; p < w * h; p++) {
     const y = h - 1 - Math.floor(p / w), x = p % w, o = 4 * (y * w + x);   // row 0 of the data is the bottom
     if (S.mode === "rgb") {
+      // a filter missing where another has data is (nearly always) a saturated core: draw it at
+      // full brightness, so cores are white rather than one colour; no data at all is grey
+      let any = false;
+      for (let k = 0; k < 3; k++) { const ch = L[k][0]; if (ch.w === w && Number.isFinite(ch.v[p])) any = true; }
       for (let k = 0; k < 3; k++) {
         const [ch, lo, hi] = L[k], v = ch.w === w ? ch.v[p] : NaN;
-        out.data[o + k] = Number.isFinite(v) ? 255 * f(Math.min(1, Math.max(0, (v - lo) / (hi - lo)))) : 0;
+        out.data[o + k] = !any ? 60 : Number.isFinite(v) ? 255 * f(Math.min(1, Math.max(0, (v - lo) / (hi - lo)))) : 255;
       }
     } else {
       const [ch, lo, hi] = L[0], v = ch.v[p];
