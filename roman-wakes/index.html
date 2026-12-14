@@ -63,6 +63,7 @@
     .rv-voted button { font: inherit; font-size: 0.78rem; border: 1px solid var(--border); background: var(--bg-light);
                        border-radius: 999px; padding: 0.1rem 0.6rem; cursor: pointer; color: var(--text); }
     .rv-voted button.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+    .rv-voted button.no { background: #fbe9e9; border-color: #c53030; color: #9b2c2c; text-decoration: line-through; }
     .rv-voted button:disabled { opacity: 0.45; cursor: default; }
     .rv-voted select, .rv-voted .rv-link { font: inherit; font-size: 0.78rem; }
     .rv-voted .rv-link { background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline;
@@ -218,7 +219,9 @@ let tally = {};                               // id -> {label: n} from the serve
 let shown = PAGE;
 const want = new Set();                       // labels chosen in the "Voted as" filter
 let minVotes = 1;
-const wantCls = new Set(), wantCat = new Set();
+const wantCls = new Set(), wantCat = new Set();     // chips: include ...
+const noCls = new Set(), noCat = new Set();         // ... or exclude (click cycles: include, exclude, off)
+let keepOther = true;                               // excluding a catalogue keeps targets also in another
 let order = null;                             // id -> random rank after "shuffle", else null
 let region = null;                            // map region (Leaflet bounds) the list is limited to
 
@@ -237,6 +240,11 @@ function rows(ignoreRegion) {
     if (want.size && ![...want].some(L => count(r.id, L) >= minVotes)) return false;
     if (wantCls.size && !wantCls.has(r.cls)) return false;
     if (wantCat.size && ![...wantCat].some(c => (r.cats || []).includes(c))) return false;
+    if (noCls.has(r.cls)) return false;
+    if (noCat.size) {
+      const c = r.cats || [];
+      if (keepOther ? c.length && c.every(x => noCat.has(x)) : c.some(x => noCat.has(x))) return false;
+    }
     if (region && !ignoreRegion && !(r.ll && region.contains(r.ll))) return false;
     if (!q) return true;
     const hay = [r.id, ...r.names, ...r.flags, r.cls || "", r.cls_detail || "",
@@ -270,21 +278,31 @@ function drawVoted() {
 }
 
 // generic filter row: chips for each value with the number of targets having it (any-of)
-function chipRow(boxId, title, values, has, chosen) {
+function chipRow(boxId, title, values, has, chosen, excluded, extra = "") {
+  // each chip cycles: off -> include (only targets with it) -> exclude (targets without it) -> off
   const box = $(boxId);
   box.innerHTML = `<span class="lab">${title}</span>` + values.map(v => {
     const k = DATA.filter(r => has(r, v)).length;
-    return k ? `<button data-v="${esc(v)}" class="${chosen.has(v) ? "on" : ""}">${esc(v)} (${k})</button>` : "";
-  }).join("") + (chosen.size ? `<button class="rv-link" data-clear="1">clear</button>` : "");
+    const st = chosen.has(v) ? "on" : excluded.has(v) ? "no" : "";
+    return k ? `<button data-v="${esc(v)}" class="${st}" title="click: only these; again: exclude these; again: off">` +
+               `${st === "no" ? "not " : ""}${esc(v)} (${k})</button>` : "";
+  }).join("") + extra + (chosen.size || excluded.size ? `<button class="rv-link" data-clear="1">clear</button>` : "");
   box.querySelectorAll("button").forEach(b => b.onclick = () => {
-    if (b.dataset.clear) chosen.clear();
-    else chosen.has(b.dataset.v) ? chosen.delete(b.dataset.v) : chosen.add(b.dataset.v);
+    const v = b.dataset.v;
+    if (b.dataset.clear) { chosen.clear(); excluded.clear(); }
+    else if (chosen.has(v)) { chosen.delete(v); excluded.add(v); }
+    else if (excluded.has(v)) excluded.delete(v);
+    else chosen.add(v);
     shown = PAGE; drawFilters(); draw();
   });
+  const kb = box.querySelector("#rv-keepother");
+  if (kb) kb.onchange = () => { keepOther = kb.checked; shown = PAGE; draw(); };
 }
 function drawFilters() {
-  chipRow("rv-cls", "Class:", CLASSES, (r, v) => r.cls === v, wantCls);
-  chipRow("rv-cat", "In catalogue:", CATS, (r, v) => (r.cats || []).includes(v), wantCat);
+  chipRow("rv-cls", "Class:", CLASSES, (r, v) => r.cls === v, wantCls, noCls);
+  chipRow("rv-cat", "In catalogue:", CATS, (r, v) => (r.cats || []).includes(v), wantCat, noCat,
+          noCat.size ? `<label class="lab" title="unticked: exclude every target in an excluded catalogue">` +
+                       `<input type="checkbox" id="rv-keepother" ${keepOther ? "checked" : ""}> keep targets also in another catalogue</label>` : "");
 }
 
 function downloadCSV() {
