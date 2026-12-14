@@ -279,14 +279,17 @@ function drawVoted() {
 }
 
 // generic filter row: chips for each value with the number of targets having it (any-of)
-function chipRow(boxId, title, values, has, chosen, excluded, extra = "") {
-  // each chip cycles: off -> include (only targets with it) -> exclude (targets without it) -> off
+function chipRow(boxId, title, values, has, chosen, excluded, extra = "", only = null) {
+  // each chip cycles: off -> include (only targets with it) -> exclude (targets without it) -> off.
+  // An excluded chip counts the targets it removes (with `only`: those in no other catalogue).
   const box = $(boxId);
   box.innerHTML = `<span class="lab">${title}</span>` + values.map(v => {
     const k = DATA.filter(r => has(r, v)).length;
     const st = chosen.has(v) ? "on" : excluded.has(v) ? "no" : "";
+    const sole = st === "no" && only;
+    const n = sole ? DATA.filter(r => only(r, v)).length : k;
     return k ? `<button data-v="${esc(v)}" class="${st}" title="click: only these; again: exclude these; again: off">` +
-               `${st === "no" ? "not " : ""}${esc(v)} (${k})</button>` : "";
+               `${st === "no" ? "not " : ""}${esc(v)}${sole ? " only" : ""} (${n})</button>` : "";
   }).join("") + extra + (chosen.size || excluded.size ? `<button class="rv-link" data-clear="1">clear</button>` : "");
   box.querySelectorAll("button").forEach(b => b.onclick = () => {
     const v = b.dataset.v;
@@ -297,13 +300,14 @@ function chipRow(boxId, title, values, has, chosen, excluded, extra = "") {
     shown = PAGE; drawFilters(); draw();
   });
   const kb = box.querySelector("#rv-keepother");
-  if (kb) kb.onchange = () => { keepOther = kb.checked; shown = PAGE; draw(); };
+  if (kb) kb.onchange = () => { keepOther = kb.checked; shown = PAGE; drawFilters(); draw(); };
 }
 function drawFilters() {
   chipRow("rv-cls", "Class:", CLASSES, (r, v) => r.cls === v, wantCls, noCls);
   chipRow("rv-cat", "In catalogue:", CATS, (r, v) => (r.cats || []).includes(v), wantCat, noCat,
           noCat.size ? `<label class="lab" title="unticked: exclude every target in an excluded catalogue">` +
-                       `<input type="checkbox" id="rv-keepother" ${keepOther ? "checked" : ""}> keep targets also in another catalogue</label>` : "");
+                       `<input type="checkbox" id="rv-keepother" ${keepOther ? "checked" : ""}> keep targets also in another catalogue</label>` : "",
+          keepOther ? (r, v) => (r.cats || []).length && r.cats.every(c => c === v || noCat.has(c)) : null);
 }
 
 function downloadCSV() {
